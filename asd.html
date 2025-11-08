@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rush Royale | Telegram Bot</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #1a1a2e;
+            color: #eee;
+            overflow: hidden;
+        }
+        .container {
+            position: relative;
+            width: 100%;
+            height: 100vh;
+            padding: 10px;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 10px;
+            z-index: 100;
+        }
+        .header h2 {
+            margin: 0;
+            font-size: 1.5rem;
+            color: #00d4ff;
+            text-shadow: 0 0 5px rgba(0, 212, 255, 0.5);
+        }
+        iframe {
+            width: 100%;
+            height: calc(100vh - 60px);
+            border: none;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+            background: #000;
+        }
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(26, 26, 46, 0.95);
+            padding: 20px 30px;
+            border-radius: 12px;
+            text-align: center;
+            font-size: 1.1rem;
+            z-index: 999;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+            min-width: 200px;
+        }
+        .loading span {
+            display: block;
+            margin-top: 10px;
+            font-size: 0.9rem;
+            color: #aaa;
+        }
+        .error {
+            color: #ff6b6b;
+        }
+        .success {
+            color: #51cf66;
+        }
+        @keyframes pulse {
+            0% { opacity: 0.6; }
+            50% { opacity: 1; }
+            100% { opacity: 0.6; }
+        }
+        .loading::before {
+            content: '';
+            display: block;
+            width: 40px;
+            height: 40px;
+            margin: 0 auto 15px;
+            border: 4px solid #333;
+            border-top: 4px solid #00d4ff;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h2>Rush Royale</h2>
+        </div>
+
+        <!-- ИГРА В IFRAME -->
+        <iframe
+            id="gameFrame"
+            src="https://store.my.games/app/5356"
+            title="Rush Royale Game"
+            loading="lazy"
+            allow="fullscreen; geolocation *; microphone *; camera *"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads allow-top-navigation-by-user-activation"
+            onload="onGameLoad()"
+            onerror="onGameError()">
+        </iframe>
+
+        <!-- ЛОАДИНГ -->
+        <div class="loading" id="loadingStatus">
+            Подключение к игре
+            <span>Пожалуйста, подождите...</span>
+        </div>
+    </div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        const statusEl = document.getElementById('loadingStatus');
+        const iframe = document.getElementById('gameFrame');
+
+        // Telegram WebApp
+        tg.expand();
+        tg.ready();
+
+        // Обновление статуса
+        function updateStatus(text, type = '') {
+            statusEl.innerHTML = text + (type ? `<span class="${type}">${type === 'error' ? 'Ошибка!' : 'Готово!'}</span>` : '');
+        }
+
+        // Успешная загрузка
+        function onGameLoad() {
+            updateStatus('Игра успешно загружена!', 'success');
+            tg.sendData(JSON.stringify({
+                action: 'game_ready',
+                status: 'loaded',
+                timestamp: Date.now()
+            }));
+            setTimeout(() => {
+                statusEl.style.opacity = '0';
+                setTimeout(() => statusEl.style.display = 'none', 500);
+            }, 1500);
+        }
+
+        // Ошибка загрузки
+        function onGameError() {
+            updateStatus('Ошибка загрузки игры', 'error');
+            tg.sendData(JSON.stringify({
+                action: 'game_error',
+                status: 'failed',
+                error: 'iframe_load_failed'
+            }));
+        }
+
+        // Слушаем сообщения от игры (если она шлёт postMessage)
+        window.addEventListener('message', (event) => {
+            if (event.origin !== 'https://store.my.games') return;
+
+            const data = event.data;
+            if (!data || typeof data !== 'object') return;
+
+            // Пример: игра шлёт событие
+            if (data.type === 'game_event') {
+                tg.sendData(JSON.stringify({
+                    action: 'game_event',
+                    event: data.event,
+                    payload: data.payload
+                }));
+            }
+
+            // Пример: обновление unread (можно синхронизировать с API)
+            if (data.type === 'unread_update') {
+                tg.sendData(JSON.stringify({
+                    action: 'unread',
+                    count: data.count,
+                    user_id: data.user_id || 'unknown'
+                }));
+            }
+        });
+
+        // Проверка загрузки iframe (резервный таймер)
+        let loadTimeout = setTimeout(() => {
+            if (iframe.contentDocument?.readyState !== 'complete') {
+                onGameError();
+            }
+        }, 30000); // 30 сек
+
+        iframe.onload = () => {
+            clearTimeout(loadTimeout);
+            onGameLoad();
+        };
+    </script>
+</body>
+</html>
